@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trích Xuất Dữ Liệu Phiếu Khảo Sát</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Thêm thư viện xuất Excel SheetJS -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- Thêm thư viện xử lý PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        /* Custom scrollbar for table */
+        .table-container::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        .table-container::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+            border-radius: 4px;
+        }
+        .table-container::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        .table-container::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen flex flex-col items-center">
+
+    <div class="max-w-7xl w-full bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col">
+        <!-- Header -->
+        <div class="bg-blue-600 p-6 text-white flex items-center gap-3 justify-between">
+            <div class="flex items-center gap-3">
+                <i data-lucide="file-scan" class="w-8 h-8"></i>
+                <div>
+                    <h1 class="text-2xl font-bold">Hệ Thống Trích Xuất Phiếu Khảo Sát</h1>
+                    <p class="text-blue-100 text-sm mt-1">Tự động nhận diện PDF nhiều trang và điền vào bảng dữ liệu (Bản Preview)</p>
+                </div>
+            </div>
+            <div class="hidden md:flex bg-blue-700/50 px-3 py-1.5 rounded-lg items-center gap-2 text-sm text-blue-100">
+                <i data-lucide="sparkles" class="w-4 h-4"></i> Gemini 3 Flash Preview
+            </div>
+        </div>
+
+        <!-- Controls Section -->
+        <div class="p-6 border-b border-gray-100 bg-gray-50 flex flex-col md:flex-row gap-4 justify-between items-center">
+            <div class="w-full md:w-1/2">
+                <label for="fileUpload" class="block text-sm font-medium text-gray-700 mb-2">Tải lên Phiếu khảo sát (Hỗ trợ PDF nhiều trang hoặc Ảnh)</label>
+                <div class="flex items-center gap-3">
+                    <input type="file" id="fileUpload" accept=".pdf, image/*" class="block w-full text-sm text-gray-500
+                        file:mr-4 file:py-2.5 file:px-4
+                        file:rounded-lg file:border-0
+                        file:text-sm file:font-semibold
+                        file:bg-blue-50 file:text-blue-700
+                        hover:file:bg-blue-100 transition-colors cursor-pointer border border-gray-200 rounded-lg bg-white"
+                    />
+                </div>
+            </div>
+            
+            <div class="w-full md:w-auto flex flex-col items-end">
+                <div class="flex gap-3 w-full justify-end">
+                    <!-- Nút Xuất Excel (Ẩn mặc định) -->
+                    <button id="exportBtn" onclick="exportToExcel()" class="hidden w-full md:w-auto bg-green-600 hover:bg-green-700 text-white font-medium py-2.5 px-4 rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all">
+                        <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+                        Xuất Excel
+                    </button>
+                    <!-- Nút Trích Xuất -->
+                    <button id="extractBtn" onclick="handleExtract()" class="w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-6 rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                        <i data-lucide="scan-line" class="w-5 h-5"></i>
+                        Bắt đầu trích xuất
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Status Message -->
+        <div id="statusMessage" class="hidden mx-6 mt-4 p-4 rounded-lg text-sm font-medium border"></div>
+
+        <!-- Table Section -->
+        <div class="p-6 flex-grow">
+            <div class="table-container overflow-x-auto border border-gray-200 rounded-xl shadow-sm">
+                <table class="min-w-full divide-y divide-gray-200 text-sm text-left">
+                    <thead class="bg-gray-50 text-gray-700 uppercase text-xs font-semibold whitespace-nowrap">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200 text-center">STT</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200">Họ và tên</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200">Số điện thoại</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200">Trường</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200">Định hướng sau khi tốt nghiệp</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200 min-w-[200px]">Ngành muốn học/ Nước muốn đi</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200 min-w-[200px]">Công việc mong muốn trong tương lai</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200 min-w-[150px]">Ghi chú (Lý do chọn)</th>
+                            <th scope="col" class="px-4 py-3 border-r border-gray-200">Ngày nhận</th>
+                            <th scope="col" class="px-4 py-3">Email</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultBody" class="bg-white divide-y divide-gray-200">
+                        <!-- Placeholder row -->
+                        <tr id="emptyRow">
+                            <td colspan="10" class="px-6 py-16 text-center text-gray-400 bg-gray-50/50">
+                                <div class="flex flex-col items-center justify-center">
+                                    <i data-lucide="table-2" class="w-12 h-12 mb-3 opacity-50 text-gray-400"></i>
+                                    <p>Chưa có dữ liệu. Hãy tải file lên và nhấn "Bắt đầu trích xuất".</p>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Canvas provides the API key in this variable automatically at runtime
+        const apiKey = ""; 
+        let rowCount = 0;
+        let globalDataArray = []; 
+
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = error => reject(error);
+            });
+        }
+
+        function showMessage(msg, type = 'info') {
+            const statusDiv = document.getElementById('statusMessage');
+            statusDiv.classList.remove('hidden', 'bg-blue-50', 'text-blue-700', 'border-blue-200', 'bg-red-50', 'text-red-700', 'border-red-200', 'bg-green-50', 'text-green-700', 'border-green-200');
+            
+            if (type === 'error') {
+                statusDiv.classList.add('bg-red-50', 'text-red-700', 'border-red-200');
+            } else if (type === 'success') {
+                statusDiv.classList.add('bg-green-50', 'text-green-700', 'border-green-200');
+            } else {
+                statusDiv.classList.add('bg-blue-50', 'text-blue-700', 'border-blue-200');
+            }
+            
+            statusDiv.innerHTML = `<div class="flex items-center gap-2"><i data-lucide="info" class="w-5 h-5 flex-shrink-0"></i><span>${msg}</span></div>`;
+            lucide.createIcons();
+        }
+
+        async function fetchWithRetry(url, options, maxRetries = 3) {
+            const delays = [2000, 4000, 8000];
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        const errorData = await response.json().catch(() => ({}));
+                        throw new Error(`Lỗi HTTP ${response.status}: ${errorData.error?.message || 'Có lỗi xảy ra khi gọi API.'}`);
+                    }
+                    return await response.json();
+                } catch (error) {
+                    if (i === maxRetries - 1) throw error;
+                    await new Promise(res => setTimeout(res, delays[i]));
+                }
+            }
+        }
+
+        // HÀM GỌI API CHO MỘT TRANG DUY NHẤT VỚI GEMINI 3 FLASH PREVIEW
+        async function extractSinglePage(base64Data, mimeType) {
+            const promptText = `
+                BẠN ĐANG XEM MỘT TRANG DUY NHẤT CỦA PHIẾU KHẢO SÁT.
+                Hãy trích xuất thông tin của học sinh trên trang này thành MỘT OBJECT JSON DUY NHẤT.
+
+                QUY TẮC QUAN TRỌNG:
+                1. Dù phiếu gần như trống, VẪN PHẢI TRẢ VỀ OBJECT, các mục không có thông tin thì để rỗng "".
+                2. TUYỆT ĐỐI KHÔNG BỎ SÓT HỌ VÀ TÊN NẾU CÓ CHỮ.
+                
+                QUY TẮC MAP CỘT:
+                - hoVaTen: Lấy họ và tên. Viết hoa chữ cái đầu. (Sửa "Ng" hoặc "Ng." thành "Nguyễn").
+                - soDienThoai: Lấy số điện thoại (xoá khoảng trắng, dấu chấm).
+                - truong: Lấy tên trường. (Sửa "Ng" hoặc "Ng." thành "Nguyễn").
+                - dinhHuong: Đọc Câu 1.
+                - nganhHocNuocNgoai: Đọc chi tiết chữ viết tay ở Câu 1.
+                - congViec: Đọc Câu 2.
+                - email: Lấy email. Chuyển chữ thường, sửa các lỗi thành đuôi "@gmail.com".
+                - ngayNhan: Lấy ngày hiện tại là ${new Date().toLocaleDateString('vi-VN')}.
+
+                QUY TẮC XỬ LÝ CÂU 3 (GHI CHÚ):
+                - Nếu chọn NHIỀU Ô, gộp tất cả lại thành MỘT chuỗi, phân cách nhau bởi " | ". (VD: Sở thích cá nhân | Tham khảo bạn bè).
+                - Tuyệt đối không dùng ký tự xuống dòng (\\n) trong chuỗi JSON.
+            `;
+
+            const schema = {
+                type: "OBJECT",
+                properties: {
+                    hoVaTen: { type: "STRING" },
+                    soDienThoai: { type: "STRING" },
+                    truong: { type: "STRING" },
+                    dinhHuong: { type: "STRING" },
+                    nganhHocNuocNgoai: { type: "STRING" },
+                    congViec: { type: "STRING" },
+                    ghiChu: { type: "STRING" },
+                    ngayNhan: { type: "STRING" },
+                    email: { type: "STRING" }
+                }
+            };
+
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: promptText },
+                        { inlineData: { mimeType: mimeType, data: base64Data } }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: schema
+                }
+            };
+
+            // Sử dụng gemini-3-flash-preview
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            
+            const result = await fetchWithRetry(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const textResponse = result.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!textResponse) throw new Error("Không nhận được dữ liệu hợp lệ từ AI.");
+
+            let cleanedText = textResponse.replace(/```json\n?/g, '').replace(/```/g, '').trim();
+            return JSON.parse(cleanedText);
+        }
+
+        async function handleExtract() {
+            const fileInput = document.getElementById('fileUpload');
+            const extractBtn = document.getElementById('extractBtn');
+            const exportBtn = document.getElementById('exportBtn');
+            const file = fileInput.files[0];
+
+            if (!file) {
+                showMessage('Vui lòng chọn một file (PDF hoặc Hình ảnh).', 'error');
+                return;
+            }
+
+            try {
+                // Cập nhật giao diện khi đang xử lý
+                extractBtn.disabled = true;
+                exportBtn.classList.add('hidden');
+                
+                // Xoá bảng cũ
+                globalDataArray = [];
+                rowCount = 0;
+                const tbody = document.getElementById('resultBody');
+                tbody.innerHTML = `<tr id="emptyRow">
+                    <td colspan="10" class="px-6 py-16 text-center text-gray-500 bg-gray-50/50">
+                        <div class="flex flex-col items-center justify-center">
+                            <svg class="animate-spin h-8 w-8 mb-4 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                            <p class="font-medium">Hệ thống đang chuẩn bị dữ liệu...</p>
+                        </div>
+                    </td>
+                </tr>`;
+
+                // XỬ LÝ THEO LOẠI FILE (PDF nhiều trang vs Ảnh)
+                if (file.type === "application/pdf") {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    const numPages = pdf.numPages;
+
+                    extractBtn.innerHTML = `<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i> Đang xử lý ${numPages} trang...`;
+                    showMessage(`Đã tải PDF gồm ${numPages} trang. Hệ thống đang tiến hành xử lý từng trang một...`, 'info');
+
+                    for (let i = 1; i <= numPages; i++) {
+                        showMessage(`Tiến độ: Đang xử lý trang ${i}/${numPages}...`, 'info');
+                        
+                        const page = await pdf.getPage(i);
+                        const viewport = page.getViewport({ scale: 1.5 });
+                        const canvas = document.createElement('canvas');
+                        canvas.height = viewport.height;
+                        canvas.width = viewport.width;
+                        const context = canvas.getContext('2d');
+                        await page.render({ canvasContext: context, viewport: viewport }).promise;
+                        
+                        const base64Data = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+                        const singlePageData = await extractSinglePage(base64Data, 'image/jpeg');
+                        
+                        globalDataArray.push(singlePageData);
+                        renderToTable([singlePageData]);
+
+                        if (i < numPages) {
+                            await new Promise(resolve => setTimeout(resolve, 2000));
+                        }
+                    }
+
+                } else {
+                    extractBtn.innerHTML = `<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i> Đang xử lý...`;
+                    showMessage('Đang phân tích hình ảnh, vui lòng đợi...', 'info');
+                    
+                    const base64Full = await fileToBase64(file);
+                    const base64Data = base64Full.split(',')[1];
+                    const singlePageData = await extractSinglePage(base64Data, file.type);
+                    
+                    globalDataArray.push(singlePageData);
+                    renderToTable([singlePageData]);
+                }
+                
+                if (globalDataArray.length > 0) {
+                    exportBtn.classList.remove('hidden');
+                }
+
+                showMessage(`Hoàn tất! Đã trích xuất thành công ${globalDataArray.length} phiếu.`, 'success');
+
+            } catch (error) {
+                console.error("Lỗi trích xuất:", error);
+                showMessage(error.message, 'error');
+            } finally {
+                extractBtn.disabled = false;
+                extractBtn.innerHTML = `<i data-lucide="scan-line" class="w-5 h-5"></i> Bắt đầu trích xuất`;
+                lucide.createIcons();
+            }
+        }
+
+        function renderToTable(dataArray) {
+            const tbody = document.getElementById('resultBody');
+            const emptyRow = document.getElementById('emptyRow');
+            
+            if (emptyRow) emptyRow.remove();
+
+            dataArray.forEach(data => {
+                rowCount++;
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-blue-50/50 transition-colors";
+                
+                const safe = (val) => val ? val : '';
+                const formatGhiChu = safe(data.ghiChu).replace(/ \| /g, '\n').replace(/\|/g, '\n');
+
+                tr.innerHTML = `
+                    <td class="px-4 py-3 border-r border-gray-200 text-center font-medium text-gray-900">${rowCount}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-900 font-medium whitespace-nowrap">${safe(data.hoVaTen)}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-700 whitespace-nowrap">${safe(data.soDienThoai)}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-700 whitespace-nowrap">${safe(data.truong)}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-700">${safe(data.dinhHuong)}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-700">${safe(data.nganhHocNuocNgoai)}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-700">${safe(data.congViec)}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-700 whitespace-pre-line">${formatGhiChu}</td>
+                    <td class="px-4 py-3 border-r border-gray-200 text-gray-700 whitespace-nowrap">${safe(data.ngayNhan)}</td>
+                    <td class="px-4 py-3 text-blue-600 whitespace-nowrap">${safe(data.email)}</td>
+                `;
+                
+                tbody.appendChild(tr);
+            });
+        }
+
+        // --- HÀM XUẤT EXCEL ---
+        function exportToExcel() {
+            if (!globalDataArray || globalDataArray.length === 0) {
+                showMessage("Không có dữ liệu để xuất!", "error");
+                return;
+            }
+
+            const excelData = globalDataArray.map((item, index) => {
+                const formatGhiChu = (item.ghiChu || "").replace(/ \| /g, '\n').replace(/\|/g, '\n');
+                return {
+                    "STT": index + 1,
+                    "Họ và tên": item.hoVaTen || "",
+                    "Số điện thoại": item.soDienThoai || "",
+                    "Trường": item.truong || "",
+                    "Định hướng sau khi tốt nghiệp": item.dinhHuong || "",
+                    "Ngành muốn học/ Nước muốn đi": item.nganhHocNuocNgoai || "",
+                    "Công việc mong muốn trong tương lai": item.congViec || "",
+                    "Ghi chú (Lý do chọn)": formatGhiChu,
+                    "Ngày nhận": item.ngayNhan || "",
+                    "Email": item.email || ""
+                };
+            });
+
+            const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+            const wscols = [
+                {wch: 5},  // STT
+                {wch: 25}, // Họ và tên
+                {wch: 15}, // Số ĐT
+                {wch: 30}, // Trường
+                {wch: 30}, // Định hướng
+                {wch: 30}, // Ngành/Nước
+                {wch: 35}, // Công việc
+                {wch: 40}, // Ghi chú 
+                {wch: 15}, // Ngày nhận
+                {wch: 25}  // Email
+            ];
+            worksheet['!cols'] = wscols;
+
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "DanhSachKhaoSat");
+
+            XLSX.writeFile(workbook, "DanhSach_HocSinh_KhaoSat.xlsx");
+        }
+    </script>
+</body>
+</html>
